@@ -1,0 +1,47 @@
+import streamlit as st
+from ultralytics import YOLO
+from PIL import Image
+import numpy as np
+
+st.set_page_config(page_title="Steel Surface Inspector", layout="wide")
+st.title("Steel Surface Inspector")
+st.caption("Upload a steel surface image to detect and classify defects.")
+
+@st.cache_resource
+def load_models():
+    return YOLO("detect_best.pt"), YOLO("cls_best.pt")
+
+detector, classifier = load_models()
+
+conf = st.sidebar.slider("Detection confidence", 0.05, 0.90, 0.25, 0.05)
+
+file = st.file_uploader("Upload image", type=["jpg", "jpeg", "png", "bmp"])
+
+if file:
+    img = Image.open(file).convert("RGB")
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.subheader("Original")
+        st.image(img, use_container_width=True)
+
+    # Detection
+    det = detector(img, conf=conf)[0]
+    annotated = Image.fromarray(det.plot()[..., ::-1])
+    with col2:
+        st.subheader("Detected defects")
+        st.image(annotated, use_container_width=True)
+
+    # Classification
+    cls = classifier(img)[0]
+    label = cls.names[cls.probs.top1].replace("_", " ").title()
+    st.success(f"Overall classification: **{label}** ({float(cls.probs.top1conf):.1%})")
+
+    # Detection table
+    if len(det.boxes):
+        rows = [{"Defect": det.names[int(b.cls)].replace("_", " ").title(),
+                 "Confidence": f"{float(b.conf):.1%}"} for b in det.boxes]
+        st.subheader(f"{len(rows)} defect(s) found")
+        st.table(rows)
+    else:
+        st.info("No defects detected at this confidence level. Try lowering the slider.")
